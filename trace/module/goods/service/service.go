@@ -4,13 +4,14 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/go-redis/redis/v8"
+	goRedis "github.com/go-redis/redis/v8"
 	"github.com/pkg/errors"
 	"github.com/why444216978/go-util/assert"
 	"github.com/why444216978/go-util/orm"
 
 	"github.com/air-go/rpc-example/trace/module/goods/respository"
-	"github.com/air-go/rpc-example/trace/resource"
+	rpcOrm "github.com/air-go/rpc/library/orm"
+	rpcRedis "github.com/air-go/rpc/library/redis"
 )
 
 type GoodsInterface interface {
@@ -18,12 +19,19 @@ type GoodsInterface interface {
 	CrudGoods(ctx context.Context) (goods respository.Test, err error)
 }
 
-var Instance GoodsInterface
+// GoodsService 依赖的资源在构造时注入，不直接引用 resource 全局
+type GoodsService struct {
+	db    *rpcOrm.Orm
+	redis *rpcRedis.RedisClient
+}
 
-type GoodsService struct{}
+var _ GoodsInterface = (*GoodsService)(nil)
 
-func init() {
-	Instance = &GoodsService{}
+func New(db *rpcOrm.Orm, rds *rpcRedis.RedisClient) *GoodsService {
+	return &GoodsService{
+		db:    db,
+		redis: rds,
+	}
 }
 
 const (
@@ -32,8 +40,8 @@ const (
 )
 
 func (gs *GoodsService) GetGoodsName(ctx context.Context, id int) (string, error) {
-	data, err := resource.RedisDefault.Get(ctx, goodsNameKey+strconv.Itoa(id)).Result()
-	if errors.Is(err, redis.Nil) {
+	data, err := gs.redis.Get(ctx, goodsNameKey+strconv.Itoa(id)).Result()
+	if errors.Is(err, goRedis.Nil) {
 		return "", nil
 	}
 	if err != nil {
@@ -43,11 +51,11 @@ func (gs *GoodsService) GetGoodsName(ctx context.Context, id int) (string, error
 }
 
 func (gs *GoodsService) CrudGoods(ctx context.Context) (goods respository.Test, err error) {
-	if assert.IsNil(resource.TestDB) {
+	if assert.IsNil(gs.db) {
 		err = errors.New("db is nil")
 		return
 	}
-	db := resource.TestDB.DB.WithContext(ctx).Begin()
+	db := gs.db.DB.WithContext(ctx).Begin()
 
 	defer func() {
 		if err != nil {
@@ -72,7 +80,8 @@ func (gs *GoodsService) CrudGoods(ctx context.Context) (goods respository.Test, 
 	}
 
 	where := map[string]interface{}{"goods_id": 333}
-	update := map[string]interface{}{"name": 333}
+	// name 为字符串列，传字符串以兼容 postgres 的严格类型校验
+	update := map[string]interface{}{"name": "333"}
 
 	_, err = orm.Update(ctx, db, &respository.Test{}, where, update)
 	if err != nil {

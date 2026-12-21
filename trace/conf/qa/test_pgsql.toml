@@ -1,0 +1,22 @@
+ServiceName = "test_pgsql"
+Driver = "postgres" # mysql（默认）/ postgres
+
+[master]
+Host = "127.0.0.1"
+Port = "5432"
+User = "postgres"
+Password = "password"
+DB = "test"
+SSLMode = "disable"
+MaxOpen = 8
+MaxIdle = 4
+
+[slave]
+Host = "127.0.0.1"
+Port = "5432"
+User = "postgres"
+Password = "password"
+DB = "test"
+SSLMode = "disable"
+MaxOpen = 8
+MaxIdle = 4

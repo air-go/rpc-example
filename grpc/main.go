@@ -8,7 +8,8 @@ import (
 
 	"github.com/air-go/rpc/bootstrap"
 	client "github.com/air-go/rpc/client/grpc"
-	"github.com/air-go/rpc/library/selector/factory"
+	"github.com/air-go/rpc/library/discoverer"
+	"github.com/air-go/rpc/library/loadbalancer"
 	"github.com/air-go/rpc/library/servicer/load"
 	"github.com/air-go/rpc/library/servicer/service"
 	serverGRPC "github.com/air-go/rpc/server/grpc"
@@ -50,14 +51,16 @@ func main() {
 	}()
 
 	cfg := &service.Config{
-		ServiceName:  serviceName,
-		RegistryName: "rpc-example-dev",
-		Type:         2,
-		Host:         "127.0.0.1",
-		Port:         8777,
-		Selector:     "wr",
+		ServiceName:          serviceName,
+		Host:                 "127.0.0.1",
+		Port:                 8777,
+		DiscovererStrategy:   discoverer.DiscovererStrategyDNS,
+		LoadBalancerStrategy: loadbalancer.LoadBalancerStrategyWeightedRandom,
+		IDCNodes: []discoverer.IDCNode{
+			{Network: "tcp", Host: "127.0.0.1", Port: 8777},
+		},
 	}
-	if err := load.LoadService(cfg, service.WithSelector(factory.New(cfg.ServiceName, cfg.Selector))); err != nil {
+	if err := load.LoadService(context.Background(), cfg); err != nil {
 		log.Println(err)
 		return
 	}

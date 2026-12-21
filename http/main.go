@@ -12,6 +12,8 @@ import (
 	"github.com/air-go/rpc/bootstrap"
 	client "github.com/air-go/rpc/client/http"
 	"github.com/air-go/rpc/client/http/transport"
+	"github.com/air-go/rpc/library/discoverer"
+	"github.com/air-go/rpc/library/loadbalancer"
 	"github.com/air-go/rpc/library/logger"
 	"github.com/air-go/rpc/library/logger/zap"
 	"github.com/air-go/rpc/library/servicer/load"
@@ -60,12 +62,15 @@ type Response struct {
 
 func call() {
 	var err error
-	if err = load.LoadService(&service.Config{
-		ServiceName: serviceName,
-		Type:        2,
-		Host:        "127.0.0.1",
-		Port:        port,
-		Selector:    "wr",
+	if err = load.LoadService(context.Background(), &service.Config{
+		ServiceName:          serviceName,
+		Host:                 "127.0.0.1",
+		Port:                 port,
+		DiscovererStrategy:   discoverer.DiscovererStrategyDNS,
+		LoadBalancerStrategy: loadbalancer.LoadBalancerStrategyWeightedRandom,
+		IDCNodes: []discoverer.IDCNode{
+			{Network: "tcp", Host: "127.0.0.1", Port: port},
+		},
 	}); err != nil {
 		log.Println(err)
 		return

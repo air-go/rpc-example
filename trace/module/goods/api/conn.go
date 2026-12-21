@@ -5,17 +5,36 @@ import (
 	"errors"
 	"time"
 
-	"github.com/air-go/rpc/server/http/response"
 	"github.com/gin-gonic/gin"
-	"github.com/go-redis/redis/v8"
+	goRedis "github.com/go-redis/redis/v8"
 	"github.com/why444216978/go-util/nopanic"
 
 	"github.com/air-go/rpc-example/trace/module/goods/respository"
 	goodsService "github.com/air-go/rpc-example/trace/module/goods/service"
-	"github.com/air-go/rpc-example/trace/resource"
+	"github.com/air-go/rpc/library/cache"
+	"github.com/air-go/rpc/library/logger"
+	rpcRedis "github.com/air-go/rpc/library/redis"
+	"github.com/air-go/rpc/server/http/response"
 )
 
-func Do(c *gin.Context) {
+// API 依赖在构造时注入，不直接引用 resource 全局
+type API struct {
+	goods  goodsService.GoodsInterface
+	cache  cache.Cacher
+	redis  *rpcRedis.RedisClient
+	logger logger.Logger
+}
+
+func New(goods goodsService.GoodsInterface, cache cache.Cacher, rds *rpcRedis.RedisClient, l logger.Logger) *API {
+	return &API{
+		goods:  goods,
+		cache:  cache,
+		redis:  rds,
+		logger: l,
+	}
+}
+
+func (a *API) Do(c *gin.Context) {
 	var (
 		err   error
 		goods respository.Test
@@ -23,9 +42,9 @@ func Do(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	goods, err = goodsService.Instance.CrudGoods(ctx)
+	goods, err = a.goods.CrudGoods(ctx)
 	if err != nil {
-		resource.ServiceLogger.Error(ctx, err.Error())
+		a.logger.Error(ctx, err.Error())
 		response.ResponseJSON(c, response.ErrnoServer, goods, response.WrapToast(err.Error()))
 		return
 	}
@@ -35,16 +54,16 @@ func Do(c *gin.Context) {
 	g := nopanic.New(ctx)
 	g.Go(func() (err error) {
 		goods.Name = "golang"
-		_, err = goodsService.Instance.GetGoodsName(ctx, 1)
+		_, err = a.goods.GetGoodsName(ctx, 1)
 		return
 	})
 	g.Go(func() (err error) {
-		err = resource.RedisCache.GetData(ctx, "cache_key", time.Hour, time.Hour, GetDataA, data)
+		err = a.cache.GetData(ctx, "cache_key", time.Hour, time.Hour, GetDataA, data)
 		return
 	})
 	g.Go(func() (err error) {
-		result := make([]*redis.StringCmd, 0)
-		pipe := resource.RedisDefault.Pipeline()
+		result := make([]*goRedis.StringCmd, 0)
+		pipe := a.redis.Pipeline()
 		result = append(result, pipe.Get(ctx, "test"))
 		result = append(result, pipe.Get(ctx, "test"))
 		result = append(result, pipe.Get(ctx, "test"))
@@ -53,7 +72,7 @@ func Do(c *gin.Context) {
 	})
 	err = g.Wait()
 	if err != nil {
-		resource.ServiceLogger.Error(ctx, err.Error())
+		a.logger.Error(ctx, err.Error())
 		response.ResponseJSON(c, response.ErrnoServer, goods, response.WrapToast(err.Error()))
 		return
 	}

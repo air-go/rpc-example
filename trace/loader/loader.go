@@ -25,7 +25,7 @@ import (
 	otelRedis "github.com/air-go/rpc/library/otel/redis"
 	"github.com/air-go/rpc/library/queue/rabbitmq"
 	"github.com/air-go/rpc/library/redis"
-	etcdRegistry "github.com/air-go/rpc/library/registry/etcd"
+	etcdRegistrar "github.com/air-go/rpc/library/registrar/etcd"
 	"github.com/air-go/rpc/library/servicer/load"
 	"github.com/air-go/rpc/server"
 	"github.com/pkg/errors"
@@ -55,7 +55,7 @@ func Load() (err error) {
 		return
 	}
 
-	if err = load.LoadGlobPattern("services", "toml", resource.Etcd); err != nil {
+	if err = load.LoadGlobPattern(ctx, "services", "toml"); err != nil {
 		return
 	}
 
@@ -71,10 +71,13 @@ func Load() (err error) {
 
 	startMemDB()
 
-	if err = loadMysql("test_mysql"); err != nil {
+	if resource.TestMySQLDB, err = loadORM("test_mysql"); err != nil {
 		return
 	}
-	if err = loadRedis("default_redis"); err != nil {
+	if resource.TestPgDB, err = loadORM("test_pgsql"); err != nil {
+		return
+	}
+	if resource.RedisDefault, err = loadRedis("default_redis"); err != nil {
 		return
 	}
 
@@ -93,7 +96,7 @@ func Load() (err error) {
 	if err = loadEtcd(); err != nil {
 		return
 	}
-	if err = loadRegistry(); err != nil {
+	if err = loadRegistrar(); err != nil {
 		return
 	}
 
@@ -116,11 +119,12 @@ func loadLogger() (err error) {
 	return
 }
 
-func loadMysql(db string) (err error) {
+// loadORM 读取 db 配置并初始化 orm，由配置中的 Driver 区分 mysql / postgres（为空时默认 mysql）
+func loadORM(service string) (o *orm.Orm, err error) {
 	cfg := &orm.Config{}
 	logCfg := &loggerGorm.GormConfig{}
 
-	if err = config.ReadConfig(db, "toml", cfg); err != nil {
+	if err = config.ReadConfig(service, "toml", cfg); err != nil {
 		return
 	}
 
@@ -135,25 +139,22 @@ func loadMysql(db string) (err error) {
 	}
 	server.RegisterCloseFunc(logger.Close())
 
-	if resource.TestDB, err = orm.NewOrm(cfg,
+	return orm.NewOrm(cfg,
 		// orm.WithTrace(jaegerGorm.GormTrace),
 		orm.WithTrace(otelGorm.NewOpentelemetryPlugin()),
 		orm.WithLogger(logger),
-	); err != nil {
-		return
-	}
-
-	return
+	)
 }
 
-func loadRedis(db string) (err error) {
+// loadRedis 读取 redis 配置并初始化 client，挂载 otel 与日志钩子
+func loadRedis(service string) (rc *redis.RedisClient, err error) {
 	cfg := &redis.Config{}
 	logCfg := &loggerRedis.RedisConfig{}
 
-	if err = config.ReadConfig(db, "toml", cfg); err != nil {
+	if err = config.ReadConfig(service, "toml", cfg); err != nil {
 		return
 	}
-	if err = config.ReadConfig("log/redis", "toml", &logCfg); err != nil {
+	if err = config.ReadConfig("log/redis", "toml", logCfg); err != nil {
 		return
 	}
 
@@ -167,14 +168,12 @@ func loadRedis(db string) (err error) {
 	}
 	server.RegisterCloseFunc(logger.Close())
 
-	rc, err := redis.NewRedisClient(cfg)
-	if err != nil {
+	if rc, err = redis.NewRedisClient(cfg); err != nil {
 		return
 	}
 	// rc.AddHook(jaegerRedis.NewJaegerHook())
 	rc.AddHook(otelRedis.NewOpentelemetryHook())
 	rc.AddHook(logger)
-	resource.RedisDefault = rc
 
 	return
 }
@@ -250,7 +249,7 @@ func loadEtcd() (err error) {
 	return
 }
 
-func loadRegistry() (err error) {
+func loadRegistrar() (err error) {
 	var localIP string
 
 	if localIP, err = sys.LocalIP(); err != nil {
@@ -262,7 +261,7 @@ func loadRegistry() (err error) {
 		return
 	}
 
-	if resource.Registrar, err = etcdRegistry.NewRegistry(resource.Etcd.Client, app.RegistryName(), localIP, app.Port()); err != nil {
+	if resource.Registrar, err = etcdRegistrar.NewRegistry(resource.Etcd.Client, app.RegistryName(), localIP, app.Port()); err != nil {
 		return
 	}
 
